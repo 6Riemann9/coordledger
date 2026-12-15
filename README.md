@@ -1,14 +1,36 @@
 # coordledger
 
-A Git-native, fail-closed coordination ledger for multiple automated agents (or human operators)
-sharing one host or set of resources.
+[![PyPI](https://img.shields.io/pypi/v/coordledger)](https://pypi.org/project/coordledger/)
+[![Python](https://img.shields.io/pypi/pyversions/coordledger)](https://pypi.org/project/coordledger/)
+[![CI](https://github.com/javadzareei/coordledger/actions/workflows/ci.yml/badge.svg)](https://github.com/javadzareei/coordledger/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/javadzareei/coordledger/blob/main/LICENSE)
+
+**A fail-closed "may I run this?" gate for AI agents and people sharing one machine, built on JSON
+files in Git.**
+
+Agent A wants to hard-reset a shared host. Agent B is halfway through a migration on it. Nobody told
+anybody. `coordledger` gives every participant a place to announce risky operations, lets the others
+acknowledge or object, records a named human's approval, and answers one question from the ledger
+alone. In the bundled example, agent-a's deploy is still a proposal that agent-b has not
+acknowledged, so the gate says no:
+
+```console
+$ coordledger gate agent-a-20261014-api-deploy --ledger examples/two-agent-ledger --now 2026-10-14T14:05:00Z
+gate agent-a-20261014-api-deploy: NO
+  ...
+  - status_runnable: status=proposed
+  - sync_fresh: clone 109980s old (max 1800s)
+  - ack_agent-b: missing
+```
+
+It exits 1. Put `coordledger start` in front of a risky script or agent tool call: it checks the
+gate, claims the operation under a local lock, and refuses on anything missing, stale or corrupt.
+No server, no lock daemon, Python 3.11+ standard library only: `pip install coordledger`.
 
 Each participant writes only its own JSON files in a shared Git repository: heartbeats
 (`status/<participant>.json`), operation announcements (`ops/<owner>/<id>.json`), peer
 acknowledgments with optional conflict flags (`ack/<id>.<acker>.json`), human authorizations
-(`auth/<id>.json`), and post-operation evidence (`evidence/<id>.json`). A fail-closed gate
-command answers *"may operation X start now?"* from the ledger alone and exits non-zero unless
-every requirement holds.
+(`auth/<id>.json`), and post-operation evidence (`evidence/<id>.json`).
 
 - **Zero runtime dependencies**: Python 3.11+ standard library only.
 - **No central server or lock daemon**: plain JSON files in Git, auditable in pull requests.
@@ -208,18 +230,18 @@ smoke_test = "pass"
   the derived local time with its offset, including the correct side of a daylight-saving fold.
   Existing offset-less values remain readable when their wall time agrees. Timezone validation
   needs an installed IANA timezone database.
-- **GitHub Actions validation**: copy [`examples/validate-ledger.yml`](examples/validate-ledger.yml)
+- **GitHub Actions validation**: copy [`examples/validate-ledger.yml`](https://github.com/javadzareei/coordledger/blob/main/examples/validate-ledger.yml)
   into `.github/workflows/` in your ledger repository to run `coordledger validate` on every pull
-  request after version 0.1.0 is available on PyPI.
+  request.
 
 ## Protocol and documentation
 
-- [Protocol specification](docs/PROTOCOL.md) — layout, lifecycle, monitoring cycle, and gate rules
-- [Design and architecture](docs/DESIGN.md) — module boundaries, invariants, and threat model
-- [Roadmap](ROADMAP.md) — upcoming milestones and good first issues
-- [Changelog](CHANGELOG.md)
-- [Security policy](SECURITY.md) — trust boundaries and vulnerability reporting
-- [Contributing](CONTRIBUTING.md) — development setup and PR checklist
+- [Protocol specification](https://github.com/javadzareei/coordledger/blob/main/docs/PROTOCOL.md) — layout, lifecycle, monitoring cycle, and gate rules
+- [Design and architecture](https://github.com/javadzareei/coordledger/blob/main/docs/DESIGN.md) — module boundaries, invariants, and threat model
+- [Roadmap](https://github.com/javadzareei/coordledger/blob/main/ROADMAP.md) — upcoming milestones and good first issues
+- [Changelog](https://github.com/javadzareei/coordledger/blob/main/CHANGELOG.md)
+- [Security policy](https://github.com/javadzareei/coordledger/blob/main/SECURITY.md) — trust boundaries and vulnerability reporting
+- [Contributing](https://github.com/javadzareei/coordledger/blob/main/CONTRIBUTING.md) — development setup and PR checklist
 
 ## Limits
 
@@ -231,8 +253,8 @@ smoke_test = "pass"
   ledger directory on that filesystem, and declare its operation conflicts. Across separate
   checkouts or hosts, use an external claim or lease. Git edits, checkout changes, and other
   programs do not participate in this lock. Stabilize the trusted worktree while claiming.
-- **No built-in commit signature check yet**: v0.1.0 validates `auth/<id>.json` structure and path
-  matching, not GPG/SSH Git commit signatures (tracked in [ROADMAP.md](ROADMAP.md)).
+- **No built-in commit signature check yet**: coordledger validates `auth/<id>.json` structure and path
+  matching, not GPG/SSH Git commit signatures (tracked in [ROADMAP.md](https://github.com/javadzareei/coordledger/blob/main/ROADMAP.md)).
 - **No automatic window-overlap scanner yet**: `conflicts_with` is enforced when declared on an
   operation, but unlinked overlapping windows are not yet flagged automatically.
 
@@ -264,9 +286,19 @@ what the selected participant says was synced. Use a trusted revision and worktr
 may write each record in Git, and reserve the ledger directory for trusted local users. Treat
 `--as` and `COORDLEDGER_AS` as labels for selecting a participant, and use sync overrides only
 for diagnostics with understood inputs. The example workflow validates record structure.
-See [SECURITY.md](SECURITY.md) for details.
+See [SECURITY.md](https://github.com/javadzareei/coordledger/blob/main/SECURITY.md) for details.
+
+## Related tools
+
+- [review-ledger](https://github.com/javadzareei/review-ledger): two LLMs review your code and check
+  each other; you read only where they disagree.
+
+## Contributing
+
+See the [good first issues](https://github.com/javadzareei/coordledger/labels/good%20first%20issue)
+and [CONTRIBUTING.md](https://github.com/javadzareei/coordledger/blob/main/CONTRIBUTING.md).
 
 ## AI use
 
 The code was written with AI coding agents and reviewed by people and other AI reviewers.
-coordledger is released under the [MIT License](LICENSE) without warranty.
+coordledger is released under the [MIT License](https://github.com/javadzareei/coordledger/blob/main/LICENSE) without warranty.
