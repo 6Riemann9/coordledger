@@ -135,7 +135,23 @@ def _write_text_atomic(ledger_root: Path, rel: str, payload: str) -> str:
         with contextlib.suppress(OSError):
             os.unlink(tmp_name)
         raise
+    _fsync_dir(target.parent)
     return rel
+
+
+def _fsync_dir(path: Path) -> None:
+    """Flush a directory entry so a rename survives a crash (POSIX only, best effort)."""
+    if os.name != "posix":
+        return
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    except OSError:
+        return
+    try:
+        with contextlib.suppress(OSError):
+            os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def _write_json_atomic(ledger_root: Path, rel: str, obj: dict[str, Any]) -> str:

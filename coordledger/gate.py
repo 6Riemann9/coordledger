@@ -16,10 +16,13 @@ from pathlib import Path
 from typing import Any
 
 from coordledger.check import (
+    ACTIVE_STATUSES,
     ID_RE,
     PARTICIPANT_RE,
     LedgerConfig,
     _approval_plan_error,
+    _extract_conflicts_with,
+    _planned_window,
     _required_ackers,
     evaluate_gate,
     load_config,
@@ -32,9 +35,20 @@ from coordledger.check import (
     validate_heartbeat,
     validate_operation,
 )
+from coordledger.gitinfo import commit_in_history
 
 TERMINAL_STATUSES = frozenset({"done", "cancelled", "failed"})
 _IGNORED_MARKER_FILES = frozenset({".gitkeep"})
+# Errors about files that cannot be operation records at all. The gate reports these as warnings
+# instead of refusing every operation; ``validate`` still fails on them.
+_STRAY_OP_ERRORS = frozenset({"unexpected file directly under ops/", "unexpected non-JSON file"})
+
+
+def _is_stray_op_error(errors: list[str]) -> bool:
+    return bool(errors) and all(
+        err in _STRAY_OP_ERRORS or err.startswith("unexpected subdirectory inside ops/")
+        for err in errors
+    )
 
 
 def parse_time_arg(raw: str) -> float:
@@ -102,9 +116,15 @@ def load_sync_from_heartbeat(
 ) -> dict[str, Any]:
     """Read sync health and fetch timestamp from ``status/<participant>.json``.
 
-    Returns ``{"ok": True, "fetched_at": float, "participant": str, "source": str}`` on success,
-    or ``{"ok": False, "reason": str, "source": str}`` on any missing, invalid, symlinked, or
-    failed heartbeat.
+    Returns ``{"ok": True, "fetched_at": float, "participant": str, "source": str}`` on success
+    (plus ``commit`` when the heartbeat records one), or ``{"ok": False, "reason": str,
+    "source": str}`` on any missing, invalid, symlinked, or failed heartbeat. A heartbeat that
+    reports ``sync_ok: false`` also sets ``sync_failed: True``.
+
+    When the heartbeat records a ``commit`` and the ledger is inside a Git work tree, that commit
+    must be ``HEAD`` or one of its ancestors. A clone that was reset behind the commit it
+    reported, or never had it, fails closed. Outside Git, or without Git installed, the commit is
+    not checked.
     """
     root = Path(ledger_root)
     if not isinstance(participant, str) or not PARTICIPANT_RE.fullmatch(participant):
@@ -160,6 +180,7 @@ def load_sync_from_heartbeat(
             "ok": False,
             "reason": f"heartbeat {rel} {state}{detail}",
             "source": rel,
+            "sync_failed": hb.get("sync_ok") is False,
         }
 
     fetched_at = parse_timestamp(hb.get("at"))
@@ -170,12 +191,28 @@ def load_sync_from_heartbeat(
             "source": rel,
         }
 
-    return {
+    commit = hb.get("commit")
+    if isinstance(commit, str):
+        in_history = commit_in_history(root, commit)
+        if in_history is False:
+            return {
+                "ok": False,
+                "reason": (
+                    f"heartbeat {rel} records commit {commit}, which is not in this clone's "
+                    "history; sync and write the heartbeat again"
+                ),
+                "source": rel,
+            }
+
+    result: dict[str, Any] = {
         "ok": True,
         "fetched_at": fetched_at,
         "participant": participant,
         "source": rel,
     }
+    if isinstance(commit, str):
+        result["commit"] = commit
+    return result
 
 
 def load_operation(
@@ -599,6 +636,7 @@ def validate_ledger(
         stem: owner for owner, stem, _ in entries
         if f"ops/{owner}/{stem}.json" not in invalid
     }
+    _report_active_overlaps(entries, invalid, results)
 
     def _iter_flat_dir(dirname: str) -> list[tuple[str, Path]]:
         subdir = root / dirname
@@ -730,6 +768,49 @@ def validate_ledger(
     return results
 
 
+def _report_active_overlaps(
+    entries: list[tuple[str, str, dict[str, Any]]],
+    invalid: set[str],
+    results: list[tuple[str, list[str]]],
+) -> None:
+    """Flag pairs of active operations by different owners that should not run together.
+
+    ``start`` claims an operation under a lock on the local machine only, so two clones can each
+    start an operation before either one is pushed. Once both records reach the shared ledger,
+    this check reports the pair: a declared ``conflicts_with`` in either direction, or a
+    ``shared`` operation whose planned window overlaps the other's (or cannot be read).
+    """
+    errors_by_rel = {rel: errs for rel, errs in results}
+    active = [
+        (f"ops/{owner}/{stem}.json", obj)
+        for owner, stem, obj in entries
+        if f"ops/{owner}/{stem}.json" not in invalid and obj.get("status") in ACTIVE_STATUSES
+    ]
+    for i, (rel_a, op_a) in enumerate(active):
+        for rel_b, op_b in active[i + 1:]:
+            if op_a.get("owner") == op_b.get("owner"):
+                continue
+            declared_a, _ = _extract_conflicts_with(op_a)
+            declared_b, _ = _extract_conflicts_with(op_b)
+            if op_b.get("id") in declared_a or op_a.get("id") in declared_b:
+                why = "declared as conflicting"
+            elif "shared" in (op_a.get("impact_scope"), op_b.get("impact_scope")):
+                win_a = _planned_window(op_a)
+                win_b = _planned_window(op_b)
+                if win_a is not None and win_b is not None and not (
+                    win_a[0] <= win_b[1] and win_b[0] <= win_a[1]
+                ):
+                    continue
+                why = "shared impact with overlapping planned windows"
+            else:
+                continue
+            for rel, other in ((rel_a, rel_b), (rel_b, rel_a)):
+                errors_by_rel[rel].append(
+                    f"active at the same time as {other} ({why}); two clones may each have "
+                    "started one before the other was pushed"
+                )
+
+
 def check_gate(
     ledger_root: str | Path,
     op_id: str,
@@ -747,7 +828,11 @@ def check_gate(
 
     When ``synced_at`` is omitted, sync health and freshness are loaded from
     ``status/<participant>.json`` where ``participant`` defaults to the explicit argument,
-    then ``config.default_participant``, then the operation's ``owner``.
+    then ``config.default_participant``, then the operation's ``owner``. An explicit
+    ``synced_at`` stands in for a missing heartbeat but cannot override one that reports a failed
+    sync. Files under ``ops/`` that cannot be operation records (non-JSON files, extra
+    subdirectories) are listed under ``warnings`` instead of failing the gate; broken or invalid
+    operation records still fail it, because they could hide a conflicting operation.
     """
     root = Path(ledger_root)
     cfg = config if config is not None else load_config(root, config_path=config_path)
@@ -761,7 +846,15 @@ def check_gate(
             "sync_source": None,
         }
     entries, op_results = _validate_ops(root, cfg)
-    op_errors = [f"{path}: {'; '.join(errors)}" for path, errors in op_results if errors]
+    op_errors: list[str] = []
+    warnings: list[str] = []
+    for path, errors in op_results:
+        if not errors:
+            continue
+        if _is_stray_op_error(errors):
+            warnings.append(f"{path}: {'; '.join(errors)} (ignored by the gate; see validate)")
+        else:
+            op_errors.append(f"{path}: {'; '.join(errors)}")
     matches = [obj for _, stem, obj in entries if stem == op_id]
     if len(matches) != 1:
         return {
@@ -772,11 +865,21 @@ def check_gate(
         }
     op = matches[0]
 
+    hb_participant = participant or cfg.default_participant or op.get("owner")
     if synced_at is not None:
         sync: dict[str, Any] = {"ok": True, "fetched_at": synced_at, "source": "cli:--synced-at"}
         sync_source: str | None = "cli:--synced-at"
+        if isinstance(hb_participant, str):
+            # An explicit sync time replaces a missing heartbeat, never a failed one.
+            recorded = load_sync_from_heartbeat(root, hb_participant, cfg)
+            if recorded.get("sync_failed"):
+                sync = {
+                    "ok": False,
+                    "reason": f"--synced-at cannot override a failed sync: {recorded['reason']}",
+                    "source": recorded.get("source"),
+                }
+                sync_source = recorded.get("source")
     else:
-        hb_participant = participant or cfg.default_participant or op.get("owner")
         if not isinstance(hb_participant, str):
             sync = {"ok": False, "reason": "no participant available for heartbeat lookup"}
             sync_source = None
@@ -804,6 +907,8 @@ def check_gate(
         auth_error=auth_err,
     )
     result["sync_source"] = sync_source
+    if warnings:
+        result["warnings"] = warnings
     return result
 
 

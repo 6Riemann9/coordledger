@@ -3,6 +3,13 @@
 ## Unreleased
 
 - `gate` and `start` now refuse while another participant's `shared` operation is `started` or `in_progress` in an overlapping planned window, even when nobody declared a conflict (new check `no_shared_overlap`). Suggested by a reader of the launch article.
+- `gate --synced-at` can no longer override a heartbeat that reports a failed sync; it still replaces a missing one.
+- `heartbeat` records the ledger clone's Git `HEAD` as `commit` when `--commit` is not given. The gate checks a heartbeat's commit against the clone's history and fails closed when the clone does not have it (Git work trees only).
+- `validate` reports two active operations by different owners that declare a conflict or share an overlapping window, which can happen when two clones each start one before pushing. The `start` lock is local to one machine, as the README says.
+- A stray file under `ops/` (non-JSON file, extra subdirectory) no longer makes every gate say NO; the gate lists it under `warnings`, and `validate` still fails on it. Broken or invalid operation records still block.
+- Writes now flush the directory after the atomic rename, so a new record survives a crash.
+- A test keeps the bundled JSON Schemas in step with the validator; the README says they are for other tools.
+- The README opening now calls coordledger a shared checklist for cooperating agents, not access control.
 
 ## 0.1.2 (2026-12-16)
 
