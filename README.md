@@ -150,6 +150,14 @@ fresh heartbeat, and run `coordledger start <op-id> --ledger "$LEDGER" --as agen
 exit 0, then record the outcome. `start` checks the gate and records `started` under the same local
 ledger lock. A sequence of separate `gate` and `set-status` calls cannot make an atomic claim.
 
+When agents work from separate clones, turn on `claim_push = true` in the ledger config (or pass
+`start --push`). `start` then commits the `started` record and pushes it to `claim_remote`
+(default `origin`), on the clone's current branch. The remote is the referee: if another clone
+pushed first, the push is rejected and `start` says NO. An unreachable remote, a push that takes
+longer than 60 seconds, a detached HEAD, a missing remote, or a ledger outside Git also mean NO.
+On NO, the local commit and record are rolled back, so pull, run the gate again, and retry.
+The setting is off by default, so a ledger without a remote works as before.
+
 ## CLI reference
 
 Run the CLI as `coordledger ...` or `python -m coordledger ...`.
@@ -173,7 +181,7 @@ Common flags (accepted either before or after the subcommand):
 | `coordledger review [--json]` | Validate every record and list operations awaiting your ack |
 | `coordledger validate [--json]` | Validate config, schemas, and file/path ownership across the ledger |
 | `coordledger gate <op-id> [--now T] [--synced-at T] [--json]` | Inspect the gate (`0` = YES, `1` = NO) |
-| `coordledger start <op-id> --as PARTICIPANT [--json]` | Check and claim under the local ledger lock (`0` = claimed, `1` = refused) |
+| `coordledger start <op-id> --as PARTICIPANT [--push] [--json]` | Check and claim under the local ledger lock, and with `--push` or `claim_push` also commit and push the claim (`0` = claimed, `1` = refused) |
 | `coordledger pending [PARTICIPANT] [--json]` | List operations requiring a participant's ack |
 
 ### Exit codes and `--json` errors
@@ -206,6 +214,8 @@ max_sync_age_s = 1800                    # default: 1800 seconds (30 min)
 ack_policy = "all"                       # or "listed"
 kinds = ["deploy", "service_restart", "net_test", "recovery", "hard_reset", "other"]
 require_auth_kinds = ["hard_reset"]
+claim_push = false                       # true: `start` commits and pushes its claim
+claim_remote = "origin"                  # remote that claims are pushed to
 
 [prerequisites.hard_reset]
 backup_verified = "pass"
@@ -257,9 +267,10 @@ smoke_test = "pass"
 - **Lock scope:** `start` requires POSIX `flock` and a local filesystem. It serializes
   cooperating coordledger writers using the same ledger directory. Give each resource a shared
   ledger directory on that filesystem, and declare its operation conflicts. Across separate
-  checkouts or hosts, use an external claim or lease. Git edits, checkout changes, and other
+  checkouts or hosts, turn on `claim_push` so the shared remote decides who claimed first, or
+  use an external claim or lease. Git edits, checkout changes, and other
   programs do not participate in this lock. Stabilize the trusted worktree while claiming.
-  Two clones can each start an operation before either pushes; once both records are pushed,
+  Without `claim_push`, two clones can each start an operation before either pushes; once both records are pushed,
   `validate` (and the example CI workflow) reports active operations that conflict or share an
   overlapping window.
 - **No built-in commit signature check yet**: coordledger validates `auth/<id>.json` structure and path

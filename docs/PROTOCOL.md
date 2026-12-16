@@ -69,6 +69,15 @@ Finish an active operation before moving it back to a pre-start state. An owner 
 5. **Claim (`start`)**: pull and validate the trusted revision, record a fresh heartbeat, run
    `coordledger start <id> --as <owner>`, and execute only if it records `started` and exits 0.
    The command holds the same local lock used by ledger writers. Use `gate` for inspection.
+   With `claim_push = true` (or `start --push`), `start` also commits only the operation file
+   (`coordledger: start <id>`) and pushes `HEAD` to the same branch on `claim_remote`. The push is
+   the cross-host lock: a rejected push (the remote has newer commits), an unreachable remote, a
+   push that does not finish within 60 seconds, a detached HEAD, a missing remote, or a ledger
+   outside a Git work tree make `start` say NO with check `claim_pushed`. On NO the local commit
+   is undone and the record goes back to its previous bytes; pull and run the gate again. After a
+   timeout the push may still have landed, so pull and look before retrying. Hooks and commit
+   signing are skipped for this commit. An explicit `--config` cannot turn `claim_push` off or
+   change `claim_remote`.
 6. **Record (`evidence`, `set-status`)**: record the outcome and set the final status
    (`done` or `failed`).
 

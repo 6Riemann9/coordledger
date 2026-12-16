@@ -59,6 +59,8 @@ Supported keys:
 | `kinds` | list[str] | `deploy`, `service_restart`, `net_test`, `recovery`, `hard_reset`, `other` | Allowed operation kinds |
 | `require_auth_kinds` | list[str] | `["hard_reset"]` | Operation kinds that require `auth/<id>.json` by default |
 | `prerequisites` | map[kind, map[str, scalar]] | `{}` | Per-kind key/value prerequisites (`str`, `int`, `bool`, or `null` in JSON; TOML rejects `null`) |
+| `claim_push` | bool | `false` | `start` commits and pushes its claim; a failed push means NO |
+| `claim_remote` | str | `"origin"` | Git remote that claims are pushed to |
 
 On the CLI, `--prereq KEY=VALUE` (and `init --prereq KIND:KEY=VALUE`) coerces bare `true`/`false`
 to booleans, `null` to JSON `null`, and base-10 integer literals to integers; explicit prefixes
