@@ -127,8 +127,11 @@ _CONFIG_FIELDS = frozenset(
         "kinds",
         "require_auth_kinds",
         "prerequisites",
+        "claim_push",
+        "claim_remote",
     }
 )
+_REMOTE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$")
 _SCHEMA_NAMES = frozenset({"operation", "ack", "auth", "heartbeat", "evidence"})
 
 
@@ -147,10 +150,16 @@ class LedgerConfig:
     require_auth_kinds: tuple[str, ...] = DEFAULT_REQUIRE_AUTH_KINDS
     prerequisites: dict[str, dict[str, Any]] = field(default_factory=dict)
     ack_policy: str = "all"
+    claim_push: bool = False
+    claim_remote: str = "origin"
 
     def __post_init__(self) -> None:
         if self.ack_policy not in ("all", "listed"):
             raise ConfigError("ack_policy must be all or listed")
+        if not isinstance(self.claim_push, bool):
+            raise ConfigError("claim_push must be true or false")
+        if not isinstance(self.claim_remote, str) or not _REMOTE_RE.fullmatch(self.claim_remote):
+            raise ConfigError(f"claim_remote must be a Git remote name, got {self.claim_remote!r}")
         if not self.participants:
             raise ConfigError("participants must be a non-empty sequence")
         seen: set[str] = set()
@@ -439,6 +448,8 @@ def parse_config(raw: Any) -> LedgerConfig:
         require_auth_kinds=require_auth_kinds,
         prerequisites=prereqs,
         ack_policy=raw.get("ack_policy", "all"),
+        claim_push=raw.get("claim_push", False),
+        claim_remote=raw.get("claim_remote", "origin"),
     )
 
 
@@ -517,6 +528,10 @@ def config_weakens(ledger: LedgerConfig, other: LedgerConfig) -> list[str]:
         for key, value in wanted.items():
             if key not in have or have[key] != value:
                 problems.append(f"drops or changes prerequisite {kind}.{key}")
+    if ledger.claim_push and not other.claim_push:
+        problems.append("turns off claim_push")
+    elif ledger.claim_push and other.claim_remote != ledger.claim_remote:
+        problems.append(f"changes claim_remote from {ledger.claim_remote} to {other.claim_remote}")
     return problems
 
 

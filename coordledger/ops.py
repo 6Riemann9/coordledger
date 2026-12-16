@@ -26,6 +26,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX fallback
     fcntl = None  # type: ignore[assignment]
 
+from coordledger import gitclaim
 from coordledger.check import (
     ACTIVE_STATUSES,
     DEFAULT_KINDS,
@@ -154,6 +155,10 @@ def _fsync_dir(path: Path) -> None:
         os.close(fd)
 
 
+def _write_bytes_atomic(ledger_root: Path, rel: str, payload: bytes) -> str:
+    return _write_text_atomic(ledger_root, rel, payload.decode("utf-8"))
+
+
 def _write_json_atomic(ledger_root: Path, rel: str, obj: dict[str, Any]) -> str:
     payload = json.dumps(obj, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
     return _write_text_atomic(ledger_root, rel, payload)
@@ -218,6 +223,10 @@ def _render_config_toml(config: LedgerConfig) -> str:
     lines.append(f"ack_policy = {_toml_string(config.ack_policy)}")
     lines.append(f"kinds = {_toml_value(list(config.kinds))}")
     lines.append(f"require_auth_kinds = {_toml_value(list(config.require_auth_kinds))}")
+    if config.claim_push:
+        lines.append("claim_push = true")
+    if config.claim_remote != "origin":
+        lines.append(f"claim_remote = {_toml_string(config.claim_remote)}")
     for kind, reqs in sorted(config.prerequisites.items()):
         if not reqs:
             continue
@@ -251,6 +260,10 @@ def _render_config_json(config: LedgerConfig) -> dict[str, Any]:
     }
     if config.default_participant is not None:
         data["default_participant"] = config.default_participant
+    if config.claim_push:
+        data["claim_push"] = True
+    if config.claim_remote != "origin":
+        data["claim_remote"] = config.claim_remote
     return data
 
 
@@ -264,6 +277,8 @@ def init_ledger(
     require_auth_kinds: list[str] | None = None,
     prerequisites: dict[str, dict[str, Any]] | None = None,
     ack_policy: str = "all",
+    claim_push: bool = False,
+    claim_remote: str = "origin",
     fmt: str = "toml",
     force: bool = False,
 ) -> list[str]:
@@ -288,6 +303,8 @@ def init_ledger(
         require_auth_kinds=effective_req_auth,
         prerequisites=prerequisites or {},
         ack_policy=ack_policy,
+        claim_push=claim_push,
+        claim_remote=claim_remote,
     )
 
     # Render and validate the new config completely before mutating any file on disk.
@@ -810,8 +827,14 @@ def start_operation(
     *,
     participant: str | None = None,
     config_path: str | Path | None = None,
+    push: bool = False,
 ) -> dict[str, Any]:
-    """Check and claim a ready operation under the local ledger writer lock."""
+    """Check and claim a ready operation under the local ledger writer lock.
+
+    When the ledger sets ``claim_push = true`` (or ``push`` is passed), the ``started`` record is
+    also committed and pushed to ``claim_remote``. A rejected, unreachable or unfinished push
+    turns the answer into NO and rolls the local record and commit back.
+    """
     root = Path(ledger_root)
     with _lock_ledger(root, require_process_lock=True):
         config = load_config(root, config_path=config_path)
@@ -826,11 +849,40 @@ def start_operation(
             result["checks"]["unclaimed"] = False
             result["reasons"].append(f"unclaimed: operation already has status {op['status']}")
             result["ok"] = False
+        want_push = config.claim_push or push
+        target = None
+        if want_push and result["ok"]:
+            target, problem = gitclaim.prepare(root, config.claim_remote)
+            if problem is not None:
+                _refuse_claim(result, problem)
         if result["ok"]:
+            rel = f"ops/{actor}/{op_id}.json"
+            original = (root / rel).read_bytes()
             op["status"] = "started"
             op["updated_at"] = now_iso()
-            result["path"] = _write_json_atomic(root, f"ops/{actor}/{op_id}.json", op)
+            result["path"] = _write_json_atomic(root, rel, op)
+            if target is not None:
+                commit, problem, made = gitclaim.commit_and_push(
+                    target, root / rel, f"coordledger: start {op_id}"
+                )
+                if problem is None:
+                    result["checks"]["claim_pushed"] = True
+                    result["claim"] = {
+                        "remote": target.remote, "branch": target.branch, "commit": commit,
+                    }
+                else:
+                    if made:
+                        gitclaim.undo_commit(target, root / rel)
+                    _write_bytes_atomic(root, rel, original)
+                    result.pop("path", None)
+                    _refuse_claim(result, problem)
         return result
+
+
+def _refuse_claim(result: dict[str, Any], problem: str) -> None:
+    result["checks"]["claim_pushed"] = False
+    result["reasons"].append(f"claim_pushed: {problem}")
+    result["ok"] = False
 
 
 @_ledger_writer

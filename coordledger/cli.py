@@ -116,6 +116,14 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_init = sub.add_parser("init", parents=[common], help="Initialize a new coordination ledger")
     p_init.add_argument("--ack-policy", choices=("all", "listed"), default="all")
+    p_init.add_argument(
+        "--claim-push",
+        action="store_true",
+        help="Make every 'start' commit and push its claim; a failed push means NO",
+    )
+    p_init.add_argument(
+        "--claim-remote", default="origin", help="Git remote that claims are pushed to (default origin)"
+    )
     p_init.add_argument("ledger_dir", nargs="?", default=None, help="Target ledger directory")
     p_init.add_argument(
         "--participants",
@@ -372,6 +380,12 @@ def _build_parser() -> argparse.ArgumentParser:
         "start", parents=[common], help="Check and claim an operation under the ledger lock",
     )
     p_start.add_argument("op_id", help="Operation ID")
+    p_start.add_argument(
+        "--push",
+        action="store_true",
+        help="Commit and push the claim to the ledger's claim_remote; a failed push means NO "
+        "(always on when the ledger sets claim_push = true)",
+    )
     p_start.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON output")
 
     p_pend = sub.add_parser(
@@ -405,6 +419,8 @@ def _cmd_init(args: argparse.Namespace) -> int:
         require_auth_kinds=req_auth,
         prerequisites=prereqs,
         ack_policy=args.ack_policy,
+        claim_push=args.claim_push,
+        claim_remote=args.claim_remote,
         fmt=args.format,
         force=args.force,
     )
@@ -643,11 +659,14 @@ def _cmd_gate(args: argparse.Namespace) -> int:
 def _cmd_start(args: argparse.Namespace) -> int:
     result = start_operation(
         args.ledger, args.op_id, participant=args.participant, config_path=args.config,
+        push=args.push,
     )
     if args.as_json:
         print(json.dumps(result, indent=2))
     elif result["ok"]:
-        print(f"start {args.op_id}: YES ({result['path']})")
+        claim = result.get("claim")
+        pushed = f", pushed to {claim['remote']}/{claim['branch']}" if claim else ""
+        print(f"start {args.op_id}: YES ({result['path']}{pushed})")
     else:
         print(f"start {args.op_id}: NO")
         for reason in result["reasons"]:
