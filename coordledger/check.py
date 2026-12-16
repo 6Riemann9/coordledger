@@ -98,11 +98,14 @@ _EMBEDDED_EVIDENCE_FIELDS = frozenset(
 _ACK_FIELDS = frozenset(
     {
         "schema_version", "operation_id", "acker", "ack", "conflict", "seen_commit", "at", "notes",
-        "plan_digest",
+        "plan_digest", "plan_digest_version",
     }
 )
 _AUTH_FIELDS = frozenset(
-    {"schema_version", "operation_id", "owner_authorized", "by", "channel", "at", "notes", "plan_digest"}
+    {
+        "schema_version", "operation_id", "owner_authorized", "by", "channel", "at", "notes",
+        "plan_digest", "plan_digest_version",
+    }
 )
 _HEARTBEAT_FIELDS = frozenset({"schema_version", "participant", "at", "sync_ok", "commit", "note"})
 _EVIDENCE_FIELDS = frozenset(
@@ -269,6 +272,12 @@ def _validate_local_time(planned: dict[str, Any], errs: list[str]) -> None:
         errs.append("planned.local does not match planned.utc and planned.timezone")
 
 
+PLAN_DIGEST_VERSION = 1
+"""Version of the canonical form hashed by :func:`plan_digest`. Approvals record it, and a record
+with another version is refused, so a later change to the canonical form cannot be mistaken for a
+matching approval. A record without the field is read as version 1."""
+
+
 def plan_digest(operation: dict[str, Any]) -> str:
     """Return the SHA-256 digest of the immutable fields reviewed for an operation."""
     fields = (
@@ -283,6 +292,8 @@ def plan_digest(operation: dict[str, Any]) -> str:
 def _approval_plan_error(approval: dict[str, Any], expected: str | None) -> str | None:
     if "plan_digest" not in approval:
         return "missing plan digest; record a new approval"
+    if approval.get("plan_digest_version", PLAN_DIGEST_VERSION) != PLAN_DIGEST_VERSION:
+        return "unsupported plan digest version; record a new approval"
     if expected is None or approval["plan_digest"] != expected:
         return "stale plan digest; record a new approval"
     return None
@@ -722,6 +733,16 @@ def validate_operation(obj: Any, config: LedgerConfig | None = None) -> list[str
     return errs
 
 
+def _check_plan_digest_version(obj: dict[str, Any], errs: list[str]) -> None:
+    if "plan_digest_version" not in obj:
+        return
+    version = obj["plan_digest_version"]
+    if not is_strict_int(version) or version < 1:
+        errs.append("plan_digest_version must be a positive integer")
+    elif "plan_digest" not in obj:
+        errs.append("plan_digest_version requires plan_digest")
+
+
 def validate_ack(obj: Any, config: LedgerConfig | None = None) -> list[str]:
     """Validate an acknowledgment record (``ack/<operation-id>.<acker>.json``)."""
     errs: list[str] = []
@@ -732,6 +753,7 @@ def validate_ack(obj: Any, config: LedgerConfig | None = None) -> list[str]:
     digest = obj.get("plan_digest")
     if "plan_digest" in obj and (not isinstance(digest, str) or not PLAN_DIGEST_RE.fullmatch(digest)):
         errs.append("plan_digest must be a lowercase SHA-256 hex digest")
+    _check_plan_digest_version(obj, errs)
 
 
     sv = obj.get("schema_version")
@@ -782,6 +804,7 @@ def validate_auth(obj: Any) -> list[str]:
     digest = obj.get("plan_digest")
     if "plan_digest" in obj and (not isinstance(digest, str) or not PLAN_DIGEST_RE.fullmatch(digest)):
         errs.append("plan_digest must be a lowercase SHA-256 hex digest")
+    _check_plan_digest_version(obj, errs)
 
 
     sv = obj.get("schema_version")

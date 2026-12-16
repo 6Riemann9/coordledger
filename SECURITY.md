@@ -22,6 +22,11 @@ stored in a Git repository. It makes no outbound network requests and runs no sh
    - `coordledger gate` never runs `git pull` on its own. Your automation must pull the repository
      and update `status/<participant>.json` (or pass `--synced-at` from a verified pull step)
      immediately before invoking `coordledger gate`.
+   - A heartbeat is self-asserted: coordledger cannot tell whether the pull it reports really
+     happened. In a Git work tree it records the clone's `HEAD` commit and the gate fails closed
+     when that commit is not in the clone's history, which catches a heartbeat copied from another
+     clone but not a participant that writes a false one. `--synced-at` cannot override a
+     heartbeat that reports a failed sync.
 4. **Path traversal, symlinks, and malformed input**:
    - Operation IDs and participant names are restricted to safe lowercase ASCII patterns without
      path separators, dots, or trailing newlines, and symlinks inside the ledger root are rejected
@@ -32,7 +37,9 @@ stored in a Git repository. It makes no outbound network requests and runs no sh
 
 5. **Execution claims and local filesystems**:
    - Use `start` for unattended local execution. It holds the ledger directory's POSIX lock
-     across the gate and claim for cooperating writers. Git checkouts and other programs do
+     across the gate and claim for cooperating writers. `gate` and the other read commands take
+     no lock. Writes open each parent directory without following symlinks, so a directory
+     swapped for a symlink after the path checks is refused. Git checkouts and other programs do
      not take that lock. Use a stable trusted worktree with no untrusted local writers.
      Separate worktrees or hosts require external coordination.
 

@@ -11,6 +11,11 @@
 - Writes now flush the directory after the atomic rename, so a new record survives a crash.
 - A test keeps the bundled JSON Schemas in step with the validator; the README says they are for other tools.
 - The README opening now calls coordledger a shared checklist for cooperating agents, not access control.
+- `announce --overwrite` is stricter about replacing a record that fails validation; when it refuses, fix or remove the file by hand.
+- Writes open each parent directory without following symlinks (POSIX), so a directory swapped for a symlink after the path checks is refused.
+- `write_evidence` in the Python API now requires a participant (argument, `COORDLEDGER_AS` or `default_participant`), as the CLI already did.
+- Acknowledgments and authorizations record `plan_digest_version`; a record with an unsupported version is refused, so a future change to the digest's canonical form cannot pass as a match. Records without the field are read as version 1.
+- The README, PROTOCOL and SECURITY.md say that `gate` and the other read commands take no lock, and that heartbeats are self-asserted.
 
 ## 0.1.2 (2026-12-16)
 

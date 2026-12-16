@@ -930,7 +930,7 @@ def test_empty_at_rejected_not_defaulted(
 def test_announce_overwrite_preserves_created_at_and_replaces_corrupt(
     tmp_path: Path,
 ) -> None:
-    """announce --overwrite preserves created_at and can replace own corrupt op file."""
+    """announce --overwrite preserves created_at and replaces an invalid file only when safe."""
     ledger = tmp_path / "ledger"
     init_ledger(ledger, ["agent-a", "agent-b"])
     op_id = "agent-a-20261013-deploy"
@@ -962,11 +962,8 @@ def test_announce_overwrite_preserves_created_at_and_replaces_corrupt(
     assert updated["created_at"] == "2026-10-12T00:00:00Z"
     assert updated["updated_at"] == "2026-10-13T00:00:00Z"
 
-    # Corrupt own op file -> overwrite must still succeed
-    (ledger / "ops" / "agent-a" / f"{op_id}.json").write_text("{corrupt", encoding="utf-8")
-    _, recovered = announce_operation(
-        ledger,
-        "agent-a",
+    path = ledger / "ops" / "agent-a" / f"{op_id}.json"
+    options: dict[str, Any] = dict(
         op_id=op_id,
         kind="deploy",
         title="Recovered deploy",
@@ -977,6 +974,21 @@ def test_announce_overwrite_preserves_created_at_and_replaces_corrupt(
         at="2026-10-13T01:00:00Z",
         overwrite=True,
     )
+
+    # An unparseable file has no readable status, so it is not replaced.
+    path.write_text("{corrupt", encoding="utf-8")
+    with pytest.raises(LedgerOperationError, match="cannot read the status"):
+        announce_operation(ledger, "agent-a", **options)
+
+    # An invalid record whose raw status is active or finished keeps the status rules.
+    for status, message in (("in_progress", "active"), ("done", "finished")):
+        path.write_text(json.dumps({"id": op_id, "status": status, "broken": True}), encoding="utf-8")
+        with pytest.raises(LedgerOperationError, match=message):
+            announce_operation(ledger, "agent-a", **options)
+
+    # An invalid record that is still only proposed can be replaced.
+    path.write_text(json.dumps({"id": op_id, "status": "proposed", "broken": True}), encoding="utf-8")
+    _, recovered = announce_operation(ledger, "agent-a", **options)
     assert recovered["title"] == "Recovered deploy"
 
 

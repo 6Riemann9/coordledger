@@ -129,6 +129,7 @@ def test_legacy_approvals_need_explicit_renewal(tmp_path: Path) -> None:
     for approval in approvals:
         record = load_json(tmp_path / approval)
         record.pop("plan_digest")
+        record.pop("plan_digest_version", None)
         (tmp_path / approval).write_text(json.dumps(record), encoding="utf-8")
     result = check_gate(tmp_path, FIRST, now=AT, require_ack=False)
     assert not result["ok"]

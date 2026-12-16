@@ -18,6 +18,11 @@
       "pattern": "^[0-9a-f]{64}$",
       "description": "SHA-256 of the approved plan; a legacy record without a digest cannot approve a start"
     },
+    "plan_digest_version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Version of the canonical plan form hashed into plan_digest; a missing value means 1, and coordledger refuses other versions"
+    },
     "schema_version": {
       "const": 1
     },

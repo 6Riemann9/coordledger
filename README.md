@@ -273,6 +273,11 @@ smoke_test = "pass"
   Without `claim_push`, two clones can each start an operation before either pushes; once both records are pushed,
   `validate` (and the example CI workflow) reports active operations that conflict or share an
   overlapping window.
+- **Reads take no lock:** `gate`, `pending`, `review` and `validate` read the ledger without the
+  writer lock, so a write or `git pull` that lands while they run can give an answer that mixes
+  the old and new files. Only `start` decides under the lock: it reads the operation and then runs
+  the gate, both while holding it, so another coordledger writer cannot change the ledger between
+  the two reads, but a Git checkout or another program still can.
 - **No built-in commit signature check yet**: coordledger validates `auth/<id>.json` structure and path
   matching, not GPG/SSH Git commit signatures (tracked in [ROADMAP.md](https://github.com/javadzareei/coordledger/blob/main/ROADMAP.md)).
 - **Overlap checks cover `shared` operations only**: `conflicts_with` is enforced when declared,

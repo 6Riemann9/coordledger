@@ -12,6 +12,7 @@ import datetime as dt
 import json
 import os
 import re
+import stat
 import tempfile
 import threading
 import tomllib
@@ -34,6 +35,7 @@ from coordledger.check import (
     DEFAULT_REQUIRE_AUTH_KINDS,
     ID_RE,
     PARTICIPANT_RE,
+    PLAN_DIGEST_VERSION,
     SCHEMA_VERSION,
     STATUSES,
     TERMINAL_STATUSES,
@@ -118,11 +120,92 @@ def _ensure_safe_dir(ledger_root: Path, rel: str) -> Path:
     return target
 
 
+def _raw_status(path: Path) -> str | None:
+    """Return the ``status`` string of a JSON record that failed validation, if readable."""
+    try:
+        if path.is_symlink():
+            return None
+        obj = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError):
+        return None
+    status = obj.get("status") if isinstance(obj, dict) else None
+    return status if isinstance(status, str) and status in STATUSES else None
+
+
+_DIR_FD_WRITES = (
+    os.name == "posix"
+    and hasattr(os, "O_DIRECTORY")
+    and hasattr(os, "O_NOFOLLOW")
+    and os.open in os.supports_dir_fd
+    and os.rename in os.supports_dir_fd  # os.replace takes the same dir_fd arguments
+    and os.stat in os.supports_dir_fd
+    and os.unlink in os.supports_dir_fd
+)
+
+
+def _open_parent_nofollow(ledger_root: Path, rel: str) -> int:
+    """Open the parent directory of ``rel`` one component at a time without following symlinks."""
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open(ledger_root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for part in Path(rel).parts[:-1]:
+            try:
+                next_fd = os.open(part, flags, dir_fd=fd)
+            except OSError as exc:
+                raise LedgerOperationError(
+                    f"refusing to write through a changed or symlinked directory: {rel}"
+                ) from exc
+            os.close(fd)
+            fd = next_fd
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _write_text_via_dir_fd(ledger_root: Path, rel: str, payload: str) -> None:
+    name = Path(rel).name
+    dir_fd = _open_parent_nofollow(ledger_root, rel)
+    try:
+        tmp_name = f".coordledger-{os.urandom(8).hex()}.tmp"
+        fd = os.open(
+            tmp_name,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+            0o600,
+            dir_fd=dir_fd,
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(payload)
+                fh.flush()
+                os.fsync(fh.fileno())
+            try:
+                st = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
+            except FileNotFoundError:
+                st = None
+            if st is not None and stat.S_ISLNK(st.st_mode):
+                raise LedgerOperationError(f"refusing to follow symlink inside ledger: {rel}")
+            os.replace(tmp_name, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp_name, dir_fd=dir_fd)
+            raise
+        with contextlib.suppress(OSError):
+            os.fsync(dir_fd)
+    finally:
+        os.close(dir_fd)
+
+
 def _write_text_atomic(ledger_root: Path, rel: str, payload: str) -> str:
     target = _resolve_safe_write_target(ledger_root, rel)
     target.parent.mkdir(parents=True, exist_ok=True)
     # Re-verify parent and target are not symlinks before creating temp file and replacing.
     _resolve_safe_write_target(ledger_root, rel)
+    if _DIR_FD_WRITES:
+        # Walk the parent directories by handle so a directory swapped for a symlink after the
+        # checks above is refused instead of followed.
+        _write_text_via_dir_fd(ledger_root, rel, payload)
+        return rel
     fd, tmp_name = tempfile.mkstemp(prefix=".coordledger-", suffix=".tmp", dir=str(target.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -522,8 +605,9 @@ def announce_operation(
     """Create a validated operation file under ``ops/<participant>/<id>.json``.
 
     Returns ``(relative_path, operation_dict)``. When ``overwrite=True``, preserves the
-    original ``created_at`` timestamp if the existing file is readable and allows replacing
-    an unreadable file in ``participant``'s own directory.
+    original ``created_at`` timestamp if the existing file is readable. An existing file that
+    fails validation can be replaced only when its raw JSON still shows a status that is
+    neither active nor finished; a file whose status cannot be read is refused.
     """
     root = Path(ledger_root)
     cfg = config if config is not None else load_config(root, config_path=config_path)
@@ -548,6 +632,20 @@ def announce_operation(
                 f"operation {rel} already exists; pass --overwrite to replace it"
             )
         existing_op, _ = load_operation(root, resolved_id, cfg)
+        if existing_op is None:
+            existing_status = _raw_status(own_path)
+            if existing_status is None:
+                raise LedgerOperationError(
+                    f"cannot read the status of existing operation {rel}; fix or remove the file "
+                    "by hand (the change shows in the ledger history), then announce again"
+                )
+            if existing_status in ACTIVE_STATUSES:
+                raise LedgerOperationError(f"cannot overwrite active operation {resolved_id!r}")
+            if existing_status in TERMINAL_STATUSES:
+                raise LedgerOperationError(
+                    f"cannot overwrite finished operation {resolved_id!r} "
+                    f"(status {existing_status}); announce it under a new id"
+                )
         if existing_op is not None and existing_op.get("status") in ("started", "in_progress"):
             raise LedgerOperationError(f"cannot overwrite active operation {resolved_id!r}")
         if existing_op is not None and existing_op.get("status") in TERMINAL_STATUSES:
@@ -678,6 +776,7 @@ def write_ack(
         "acker": participant,
         "ack": effective_ack,
         "plan_digest": plan_digest(op),
+        "plan_digest_version": PLAN_DIGEST_VERSION,
         "conflict": conflict,
         "at": now_iso() if at is None else at,
     }
@@ -728,6 +827,7 @@ def write_authorization(
         "operation_id": op_id,
         "owner_authorized": bool(owner_authorized),
         "plan_digest": plan_digest(op),
+        "plan_digest_version": PLAN_DIGEST_VERSION,
         "by": by,
         "at": now_iso() if at is None else at,
     }
@@ -904,15 +1004,14 @@ def write_evidence(
     root = Path(ledger_root)
     cfg = config if config is not None else load_config(root, config_path=config_path)
 
-    if participant is not None and participant not in cfg.participants:
-        raise LedgerOperationError(f"participant {participant!r} is not configured")
+    participant = resolve_participant(cfg, participant)
 
     op, op_err = load_operation(root, op_id, cfg)
     if op_err is not None:
         raise LedgerOperationError(op_err, exit_code=2)
     if op is None:
         raise LedgerOperationError(f"no operation {op_id}", exit_code=2)
-    if participant is not None and op.get("owner") != participant:
+    if op.get("owner") != participant:
         raise LedgerOperationError(
             f"{participant} does not own {op_id} (owned by {op.get('owner')})",
             exit_code=2,
