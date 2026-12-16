@@ -415,3 +415,45 @@ def test_bundled_json_schemas_load_and_have_generic_ids() -> None:
         assert schema["additionalProperties"] is False
     with pytest.raises(ValueError):
         load_schema("does-not-exist")
+
+
+def _other_shared_op(**over: Any) -> dict[str, Any]:
+    other = base_op(
+        id="agent-b-20261013-migration",
+        owner="agent-b",
+        kind="migration",
+        title="Database migration",
+        requires_ack_from=["agent-a"],
+        status="started",
+        planned={"utc": "2026-10-13T07:20:00Z", "window_s": 1800},
+    )
+    other.update(over)
+    return other
+
+
+def test_active_shared_op_of_another_participant_blocks_overlapping_window() -> None:
+    res = run_gate(other_ops=[_other_shared_op()])
+    assert not res["ok"]
+    assert res["checks"]["no_shared_overlap"] is False
+    assert any("agent-b-20261013-migration" in r for r in res["reasons"])
+
+
+def test_shared_overlap_ignores_finished_own_project_same_owner_and_disjoint_ops() -> None:
+    harmless = [
+        _other_shared_op(id="agent-b-20261013-done", status="done"),
+        _other_shared_op(id="agent-b-20261013-local", impact_scope="own_project"),
+        _other_shared_op(id="agent-a-20261013-other", owner="agent-a"),
+        _other_shared_op(
+            id="agent-b-20261013-later",
+            planned={"utc": "2026-10-13T09:00:00Z", "window_s": 600},
+        ),
+    ]
+    res = run_gate(other_ops=harmless)
+    assert res["ok"], res["reasons"]
+    assert "no_shared_overlap" not in res["checks"]
+
+
+def test_shared_overlap_fails_closed_on_unreadable_other_window() -> None:
+    res = run_gate(other_ops=[_other_shared_op(planned={"utc": "not a time", "window_s": 60})])
+    assert not res["ok"]
+    assert res["checks"]["no_shared_overlap"] is False
