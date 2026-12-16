@@ -46,8 +46,9 @@ STATUSES: tuple[str, ...] = (
     "postponed",
     "failed",
 )
-RUNNABLE_STATUS: tuple[str, ...] = ("acknowledged", "ready", "in_progress")
+RUNNABLE_STATUS: tuple[str, ...] = ("acknowledged", "ready")
 ACTIVE_STATUSES = ("in_progress", "started")
+TERMINAL_STATUSES: tuple[str, ...] = ("done", "cancelled", "failed")
 EVIDENCE_RESULTS: tuple[str, ...] = ("ok", "failed", "partial")
 DEFAULT_MAX_SYNC_AGE_S = 1800
 MAX_WINDOW_S = 86400
@@ -483,7 +484,40 @@ def load_config(ledger_root: str | Path, config_path: str | Path | None = None) 
     except (OSError, tomllib.TOMLDecodeError, json.JSONDecodeError, ValueError) as exc:
         raise ConfigError(f"failed to parse config {path}: {exc}") from exc
 
-    return parse_config(raw)
+    config = parse_config(raw)
+    if config_path is not None and any(
+        (root / name).exists() or (root / name).is_symlink()
+        for name in ("coordledger.toml", "coordledger.json")
+    ):
+        problems = config_weakens(load_config(root), config)
+        if problems:
+            raise ConfigError(
+                f"--config {path} is weaker than the ledger's own config: {'; '.join(problems)}"
+            )
+    return config
+
+
+def config_weakens(ledger: LedgerConfig, other: LedgerConfig) -> list[str]:
+    """List the ways ``other`` would let the gate pass where the ledger's own ``ledger`` config would not."""
+    problems: list[str] = []
+    dropped = [k for k in ledger.require_auth_kinds if k not in other.require_auth_kinds]
+    if dropped:
+        problems.append(f"drops require_auth_kinds {', '.join(dropped)}")
+    missing = [p for p in ledger.participants if p not in other.participants]
+    if missing:
+        problems.append(f"drops participants {', '.join(missing)}")
+    if other.max_sync_age_s > ledger.max_sync_age_s:
+        problems.append(
+            f"raises max_sync_age_s from {ledger.max_sync_age_s} to {other.max_sync_age_s}"
+        )
+    if ledger.ack_policy == "all" and other.ack_policy != "all":
+        problems.append(f"changes ack_policy from all to {other.ack_policy}")
+    for kind, wanted in ledger.prerequisites.items():
+        have = other.prerequisites.get(kind, {})
+        for key, value in wanted.items():
+            if key not in have or have[key] != value:
+                problems.append(f"drops or changes prerequisite {kind}.{key}")
+    return problems
 
 
 def _check_unknown_keys(
@@ -893,6 +927,7 @@ def evaluate_gate(
     """
     checks: dict[str, bool] = {}
     reasons: list[str] = []
+    waivers: list[str] = []
 
     def check(name: str, ok: bool, detail: str = "") -> None:
         checks[name] = checks.get(name, True) and bool(ok)
@@ -1006,6 +1041,8 @@ def evaluate_gate(
             check("owner_authorized", plan_error is None, plan_error or "")
     elif need_auth:
         check("owner_authorized", False, "no valid owner authorization on record")
+    elif require_auth is False and isinstance(kind, str) and kind in auth_kinds:
+        waivers.append("owner_authorized: waived by --no-require-auth (kind requires owner authorization)")
 
     op_owner = op.get("owner")
     op_id = op.get("id")
@@ -1037,6 +1074,12 @@ def evaluate_gate(
         check("acks_valid", False, "; ".join(ack_issues))
 
     required_ackers = _required_ackers(op, config, require_ack)
+    if require_ack is False and required_ackers == []:
+        policy_ackers = _required_ackers(op, config, None)
+        if policy_ackers:
+            waivers.append(
+                f"acks: waived by --no-require-ack (ledger policy asks {', '.join(policy_ackers)})"
+            )
     if required_ackers is None:
         check("acks_configured", False, "cannot determine required peers from ledger policy")
         required_ackers = []
@@ -1107,4 +1150,11 @@ def evaluate_gate(
                 "; ".join(details),
             )
 
-    return {"ok": all(checks.values()) and not reasons, "checks": checks, "reasons": reasons}
+    result: dict[str, Any] = {
+        "ok": all(checks.values()) and not reasons,
+        "checks": checks,
+        "reasons": reasons,
+    }
+    if waivers:
+        result["waivers"] = waivers
+    return result

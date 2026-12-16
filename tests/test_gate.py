@@ -203,8 +203,13 @@ def test_active_conflicts_with_blocks_gate(tmp_path: Path) -> None:
         rollback="Restore pre-migration snapshot",
         backup_ready=True,
         conflicts_with=[op_id],
-        status="in_progress",
+        status="ready",
     )
+    # The peer's record arrives through Git already in progress.
+    other_path = ledger / "ops" / "agent-b" / f"{other_id}.json"
+    other_rec = json.loads(other_path.read_text())
+    other_rec["status"] = "in_progress"
+    other_path.write_text(json.dumps(other_rec, indent=2) + "\n")
 
     now = parse_timestamp("2026-10-13T07:35:00Z")
     res_blocked = check_gate(ledger, op_id, now=now)

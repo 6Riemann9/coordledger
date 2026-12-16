@@ -152,12 +152,13 @@ def load_sync_from_heartbeat(
             "source": rel,
         }
 
-    if hb.get("sync_ok") is False:
+    if hb.get("sync_ok") is not True:
         note = hb.get("note")
         detail = f" ({note})" if isinstance(note, str) and note.strip() else ""
+        state = "reports sync_ok=false" if hb.get("sync_ok") is False else "does not record sync_ok=true"
         return {
             "ok": False,
-            "reason": f"heartbeat {rel} reports sync_ok=false{detail}",
+            "reason": f"heartbeat {rel} {state}{detail}",
             "source": rel,
         }
 

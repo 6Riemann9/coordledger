@@ -35,6 +35,7 @@ from coordledger.check import (
     PARTICIPANT_RE,
     SCHEMA_VERSION,
     STATUSES,
+    TERMINAL_STATUSES,
     ConfigError,
     LedgerConfig,
     _local_datetime,
@@ -516,6 +517,11 @@ def announce_operation(
         existing_op, _ = load_operation(root, resolved_id, cfg)
         if existing_op is not None and existing_op.get("status") in ("started", "in_progress"):
             raise LedgerOperationError(f"cannot overwrite active operation {resolved_id!r}")
+        if existing_op is not None and existing_op.get("status") in TERMINAL_STATUSES:
+            raise LedgerOperationError(
+                f"cannot overwrite finished operation {resolved_id!r} "
+                f"(status {existing_op.get('status')}); announce it under a new id"
+            )
         if (
             existing_op is not None
             and isinstance(existing_op.get("created_at"), str)
@@ -575,7 +581,7 @@ def announce_operation(
     if errs:
         raise LedgerOperationError(f"invalid operation record: {'; '.join(errs)}")
 
-    if status == "started":
+    if status in ACTIVE_STATUSES:
         raise LedgerOperationError("use start to claim an operation")
     if timezone_name is not None:
         planned["local"] = canonical_local
@@ -736,6 +742,13 @@ def set_operation_status(
 
     if status == "started":
         raise LedgerOperationError("use start to claim an operation")
+    current = op.get("status")
+    if current in TERMINAL_STATUSES and status != current:
+        raise LedgerOperationError(
+            f"{op_id} is already {current}; announce a new operation instead of reopening it"
+        )
+    if status == "in_progress" and current not in ACTIVE_STATUSES:
+        raise LedgerOperationError("use start to claim an operation before marking it in_progress")
     if op.get("status") in ACTIVE_STATUSES and status in ("proposed", "acknowledged", "ready"):
         raise LedgerOperationError("finish the active operation before rescheduling it")
     updated = dict(op)

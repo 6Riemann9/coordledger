@@ -153,7 +153,7 @@ Run the CLI as `coordledger ...` or `python -m coordledger ...`.
 Common flags (accepted either before or after the subcommand):
 
 - `--ledger DIR`: path to the ledger root (default: `.`)
-- `--config PATH`: explicit path to `coordledger.toml` or `coordledger.json`
+- `--config PATH`: explicit path to `coordledger.toml` or `coordledger.json`; when the ledger has its own config, the explicit one may add rules but not drop or relax any
 - `--as PARTICIPANT`: acting participant (overrides `COORDLEDGER_AS` and `default_participant`)
 - `--version`: print the installed version
 

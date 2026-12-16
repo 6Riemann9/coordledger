@@ -101,8 +101,11 @@ symlinked, failed, future-dated, or stale heartbeat fails the gate closed.
 `coordledger.check.evaluate_gate` returns `ok: true` if and only if every applicable check passes:
 
 1. **Schema valid (`schema_valid`)**: operation passes full schema and config validation.
-2. **Runnable status (`status_runnable`)**: status is `acknowledged`, `ready`, or `in_progress`.
-3. **Sync healthy (`sync_healthy`)**: latest sync succeeded (`sync_ok` not `false`).
+2. **Runnable status (`status_runnable`)**: status is `acknowledged` or `ready`. An operation that is
+   already `started` or `in_progress` is not runnable again, and a finished one (`done`, `cancelled`,
+   `failed`) can never return to a runnable status; announce a new operation instead.
+3. **Sync healthy (`sync_healthy`)**: the latest heartbeat records `sync_ok: true`. A missing
+   `sync_ok` counts as unhealthy.
 4. **Sync fresh (`sync_fresh`)**: `0 <= now - fetched_at <= max_sync_age_s` (default 1800 s).
 5. **Within window (`within_window`)**: `planned.utc <= now <= planned.utc + planned.window_s`.
 6. **Backup ready (`backup_ready`)**: `backup.ready === true`.
@@ -115,7 +118,8 @@ symlinked, failed, future-dated, or stale heartbeat fails the gate closed.
    `--require-auth` is passed), a valid `auth/<id>.json` with `owner_authorized: true` exists.
    Even for kinds not in `require_auth_kinds` (or when `--no-require-auth` is passed), an existing
    corrupt, mismatched, or explicitly revoked (`owner_authorized: false`) `auth/<id>.json` fails
-   the gate closed.
+   the gate closed. When `--no-require-auth` skips an authorization the ledger's config asks for,
+   the result lists it under `waivers` and the text output prints it.
 10. **Peer acknowledgments (`ack_<peer>`)**: shared operations require all peers by default.
     Only `ack_policy = "listed"` with a nonempty list narrows that set. Each required peer has a valid
     `ack/<id>.<peer>.json` with `ack: true` and no conflict. Self-acknowledgments by the operation
