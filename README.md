@@ -187,7 +187,8 @@ Common flags (accepted either before or after the subcommand):
 ### Exit codes and `--json` errors
 
 - `0`: command succeeded (for `gate`: `YES`, operation allowed to start).
-- `1`: validation failed, `review` found invalid records, `gate` answered `NO` (including missing
+- `1`: validation failed, `review` found invalid records, `pending` found problems in `ack/`,
+  `gate` answered `NO` (including missing
   or corrupt operation, unknown `--as` heartbeat lookup, or invalid ledger config), or config/I/O
   failure on `validate`/`review`/`gate`.
 - `2`: invalid CLI usage (including invalid `--now`, `--synced-at`, or `--max-sync-age-s` on
@@ -196,6 +197,10 @@ Common flags (accepted either before or after the subcommand):
   someone else's operation).
 - `3`: `ack`, `authorize`, or `set-status` refused because the target operation itself fails schema
   validation.
+
+`pending` still lists operations when it finds invalid acknowledgments. It prints each
+problem as `FAIL <path>: <reason>`. With `--json`, these problems appear in an `errors`
+array alongside `pending`, with a `path` and a list of `errors` for each invalid file.
 
 When `--json` is passed to `validate`, `review`, `gate`, or `pending` and a post-parse error occurs
 (for example an invalid `--now` value or unreadable config), the CLI writes a human-readable message
