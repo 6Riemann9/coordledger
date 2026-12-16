@@ -68,7 +68,8 @@ Finish an active operation before moving it back to a pre-start state. An owner 
    operation file to `acknowledged` or `ready`.
 5. **Claim (`start`)**: pull and validate the trusted revision, record a fresh heartbeat, run
    `coordledger start <id> --as <owner>`, and execute only if it records `started` and exits 0.
-   The command holds the same local lock used by ledger writers. Use `gate` for inspection.
+   The command holds the same local lock used by ledger writers. Use `gate` for inspection; it
+   reads without the lock, so its answer is advice and `start` decides.
    With `claim_push = true` (or `start --push`), `start` also commits only the operation file
    (`coordledger: start <id>`) and pushes `HEAD` to the same branch on `claim_remote`. The push is
    the cross-host lock: a rejected push (the remote has newer commits), an unreachable remote, a
