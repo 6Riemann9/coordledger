@@ -1,6 +1,6 @@
 # coordledger changelog
 
-## Unreleased
+## 0.1.2 (2026-12-16)
 
 Stricter status rules and gate checks. Ledgers that relied on the old, looser behaviour may need small changes.
 
@@ -10,6 +10,7 @@ Stricter status rules and gate checks. Ledgers that relied on the old, looser be
 - A heartbeat must record `sync_ok: true` to count as a healthy sync; a missing value now fails the gate.
 - An explicit `--config` can no longer drop or relax rules from the ledger's own config (required authorizations, participants, `max_sync_age_s`, `ack_policy`, prerequisites).
 - `gate --no-require-auth` now reports the skipped authorization under `waivers` (JSON) and prints it.
+- Pin the GitHub Actions validation template to the published 0.1.2 release.
 
 ## 0.1.1 (2026-12-15)
 
