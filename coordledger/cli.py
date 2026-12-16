@@ -628,6 +628,8 @@ def _cmd_gate(args: argparse.Namespace) -> int:
             print(f"  [{'x' if ok else ' '}] {name}")
         for reason in result["reasons"]:
             print(f"  - {reason}")
+        for waiver in result.get("waivers", []):
+            print(f"  ! {waiver}")
     return 0 if result["ok"] else 1
 
 
