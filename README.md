@@ -225,6 +225,8 @@ smoke_test = "pass"
   reviewed plan. A material change requires renewal of required approvals. Status and evidence
   updates preserve the digest when the plan fields stay the same. The gate ignores optional
   positive acknowledgments, while an explicit conflict from any peer blocks it.
+- **Overlapping shared work:** while another participant's shared-impact operation is `started` or
+  `in_progress` in an overlapping window, the gate says no, even if nobody declared a conflict.
 - **Timezones**: `planned.utc` is always required (strict RFC 3339 with explicit offset). Optional
   `planned.local` must agree with that instant in its IANA `planned.timezone`. Announce stores
   the derived local time with its offset, including the correct side of a daylight-saving fold.

@@ -1,5 +1,9 @@
 # coordledger changelog
 
+## Unreleased
+
+- `gate` and `start` now refuse while another participant's `shared` operation is `started` or `in_progress` in an overlapping planned window, even when nobody declared a conflict (new check `no_shared_overlap`). Suggested by a reader of the launch article.
+
 ## 0.1.2 (2026-12-16)
 
 Stricter status rules and gate checks. Ledgers that relied on the old, looser behaviour may need small changes.

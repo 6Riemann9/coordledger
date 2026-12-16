@@ -904,6 +904,19 @@ def _extract_conflicts_with(record: dict[str, Any]) -> tuple[set[str], bool]:
     return set(), False
 
 
+def _planned_window(record: dict[str, Any]) -> tuple[float, float] | None:
+    """Return a record's planned ``(start, end)`` in epoch seconds, or ``None`` if unreadable."""
+    planned = record.get("planned")
+    if not isinstance(planned, dict):
+        return None
+    start = parse_timestamp(planned.get("utc"))
+    window = planned.get("window_s")
+    if start is None or not is_strict_int(window) or not 0 <= window <= MAX_WINDOW_S:
+        return None
+    end = start + window
+    return (start, end) if math.isfinite(end) else None
+
+
 def evaluate_gate(
     op: Any,
     acks: list[Any],
@@ -1109,6 +1122,8 @@ def evaluate_gate(
     if other_ops is not None:
         declared, op_cw_ok = _extract_conflicts_with(op)
         active_conflicts: list[str] = []
+        shared_overlaps: list[str] = []
+        own_window = _planned_window(op)
         conflict_errors: list[str] = []
         if not op_cw_ok:
             conflict_errors.append("operation conflicts_with must be a list of strings")
@@ -1136,6 +1151,17 @@ def evaluate_gate(
                 continue
             if other_id in declared or op_id in other_declared:
                 active_conflicts.append(other_id)
+            elif other.get("impact_scope") == "shared" and other.get("owner") != op_owner:
+                # Nobody declared a conflict, but another participant is already running a
+                # shared-impact operation. Block when the planned windows overlap, or when the
+                # other window cannot be read (fail closed).
+                other_window = _planned_window(other)
+                if (
+                    own_window is None
+                    or other_window is None
+                    or (own_window[0] <= other_window[1] and other_window[0] <= own_window[1])
+                ):
+                    shared_overlaps.append(other_id)
         if declared or active_conflicts or conflict_errors:
             details: list[str] = []
             if active_conflicts:
@@ -1148,6 +1174,14 @@ def evaluate_gate(
                 "no_active_conflict_op",
                 not active_conflicts and not conflict_errors,
                 "; ".join(details),
+            )
+
+        if shared_overlaps:
+            check(
+                "no_shared_overlap",
+                False,
+                "another participant's shared-impact operation is active in an overlapping window: "
+                + ", ".join(sorted(shared_overlaps)),
             )
 
     result: dict[str, Any] = {

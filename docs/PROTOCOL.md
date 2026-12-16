@@ -133,6 +133,10 @@ symlinked, failed, future-dated, or stale heartbeat fails the gate closed.
     `validate` apply the same schema, path, ownership, and ID uniqueness rules to all operation
     files. Either direction of a declared conflict blocks while the other operation has status
     `started` or `in_progress`. A reference may name a future operation that has not been announced.
+13. **No overlapping shared operation (`no_shared_overlap`)**: even when nobody declared a
+    conflict, the gate refuses while another participant's `shared` operation has status `started`
+    or `in_progress` and its planned window overlaps this operation's window. An unreadable window
+    on that other operation also blocks.
 
 ## Participant isolation
 
