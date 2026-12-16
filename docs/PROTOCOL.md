@@ -96,6 +96,14 @@ When `coordledger gate <id>` runs without `--synced-at`, it reads `status/<parti
 both `sync_ok != false` and `0 <= now - heartbeat.at <= max_sync_age_s`. A missing, unreadable,
 symlinked, failed, future-dated, or stale heartbeat fails the gate closed.
 
+`coordledger heartbeat` records the ledger clone's `HEAD` as `commit` when the ledger is in a Git
+work tree (or the value of `--commit`). When the gate reads a heartbeat with a `commit` inside a
+Git work tree, that commit must be `HEAD` or one of its ancestors; a clone reset behind the commit
+it reported, or one that never had it, fails `sync_healthy`. Outside Git the commit is not checked.
+
+`--synced-at` replaces a missing heartbeat for diagnostics, but if the participant's heartbeat
+reports `sync_ok: false`, the gate still fails `sync_healthy`.
+
 ## Fail-closed gate rules
 
 `coordledger.check.evaluate_gate` returns `ok: true` if and only if every applicable check passes:
@@ -133,6 +141,10 @@ symlinked, failed, future-dated, or stale heartbeat fails the gate closed.
     `validate` apply the same schema, path, ownership, and ID uniqueness rules to all operation
     files. Either direction of a declared conflict blocks while the other operation has status
     `started` or `in_progress`. A reference may name a future operation that has not been announced.
+    Files under `ops/` that cannot be operation records (a non-JSON file, an extra subdirectory,
+    a file directly under `ops/`) are listed as gate `warnings` and fail only `validate`. A broken
+    or invalid `.json` operation record still fails `ops_valid`, because it could hide a
+    conflicting operation.
 13. **No overlapping shared operation (`no_shared_overlap`)**: even when nobody declared a
     conflict, the gate refuses while another participant's `shared` operation has status `started`
     or `in_progress` and its planned window overlaps this operation's window. An unreadable window

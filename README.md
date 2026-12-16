@@ -5,8 +5,11 @@
 [![CI](https://github.com/javadzareei/coordledger/actions/workflows/ci.yml/badge.svg)](https://github.com/javadzareei/coordledger/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/javadzareei/coordledger/blob/main/LICENSE)
 
-**A fail-closed "may I run this?" gate for AI agents and people sharing one machine, built on JSON
-files in Git.**
+**A shared, fail-closed "may I run this?" checklist for AI agents and people sharing one machine,
+built on JSON files in Git.**
+
+It helps cooperating agents avoid stepping on each other. It is not access control: anyone who can
+write to the ledger can change what the gate sees.
 
 Agent A wants to hard-reset a shared host. Agent B is halfway through a migration on it. Nobody told
 anybody. `coordledger` gives every participant a place to announce risky operations, lets the others
@@ -37,8 +40,9 @@ acknowledgments with optional conflict flags (`ack/<id>.<acker>.json`), human au
 - **Per-writer paths**: separate files reduce conflicts between participants working in Git.
 - **Fail closed**: missing acks, missing human authorization, stale or failed heartbeats, clock
   skew, corrupt JSON, or out-of-window timestamps all refuse execution.
-- **JSON Schema Draft 2020-12**: bundled schemas describe each record type. The Python validator
-  also checks ledger configuration and relationships between records.
+- **JSON Schema Draft 2020-12**: bundled schemas describe each record type for other tools. The
+  Python validator does not load them; a test keeps their fields in step with it, and it also
+  checks ledger configuration and relationships between records.
 
 ## Installation
 
@@ -255,10 +259,14 @@ smoke_test = "pass"
   ledger directory on that filesystem, and declare its operation conflicts. Across separate
   checkouts or hosts, use an external claim or lease. Git edits, checkout changes, and other
   programs do not participate in this lock. Stabilize the trusted worktree while claiming.
+  Two clones can each start an operation before either pushes; once both records are pushed,
+  `validate` (and the example CI workflow) reports active operations that conflict or share an
+  overlapping window.
 - **No built-in commit signature check yet**: coordledger validates `auth/<id>.json` structure and path
   matching, not GPG/SSH Git commit signatures (tracked in [ROADMAP.md](https://github.com/javadzareei/coordledger/blob/main/ROADMAP.md)).
-- **No automatic window-overlap scanner yet**: `conflicts_with` is enforced when declared on an
-  operation, but unlinked overlapping windows are not yet flagged automatically.
+- **Overlap checks cover `shared` operations only**: `conflicts_with` is enforced when declared,
+  and an active `shared` operation blocks others in an overlapping window. Two `own_project`
+  operations that touch the same thing without a declared conflict are not flagged.
 
 ## Troubleshooting
 
@@ -276,7 +284,9 @@ smoke_test = "pass"
 
 ## Security notes
 
-`coordledger` makes no network calls and executes no external commands. Path validation ensures
+`coordledger` makes no network calls. Its only external command is a read-only `git` call
+(without system or global Git config) that records `HEAD` in a heartbeat and checks a heartbeat's
+commit against the clone's history; outside a Git clone, or without Git, it is skipped. Path validation ensures
 identifiers cannot traverse outside the ledger root, symlinks inside the ledger root are rejected
 on both reads and writes, JSON parsing rejects duplicate keys and non-standard `NaN`/`Infinity`
 constants, and the gate refuses an invalid operation inventory or invalid acknowledgment, authorization, or heartbeat
@@ -287,7 +297,8 @@ approval or heartbeat. A plan digest detects a change to the reviewed plan, and 
 what the selected participant says was synced. Use a trusted revision and worktree, enforce who
 may write each record in Git, and reserve the ledger directory for trusted local users. Treat
 `--as` and `COORDLEDGER_AS` as labels for selecting a participant, and use sync overrides only
-for diagnostics with understood inputs. The example workflow validates record structure.
+for diagnostics with understood inputs. `--synced-at` can stand in for a missing heartbeat but
+not for one that reports a failed sync. The example workflow validates record structure.
 See [SECURITY.md](https://github.com/javadzareei/coordledger/blob/main/SECURITY.md) for details.
 
 ## Related tools

@@ -24,6 +24,7 @@ from coordledger.check import (
     load_config,
 )
 from coordledger.gate import check_gate, find_pending, parse_time_arg, validate_ledger
+from coordledger.gitinfo import head_commit
 from coordledger.ops import (
     ENV_PARTICIPANT,
     LedgerOperationError,
@@ -168,7 +169,11 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Record sync_ok=false so the gate fails closed until a healthy sync succeeds",
     )
-    p_hb.add_argument("--commit", default=None, help="Optional Git commit SHA observed on sync")
+    p_hb.add_argument(
+        "--commit",
+        default=None,
+        help="Git commit SHA observed on sync (default: the ledger's HEAD when it is a Git clone)",
+    )
     p_hb.add_argument(
         "--note",
         default="monitoring cycle: pulled, validated, answered pending acks",
@@ -417,7 +422,7 @@ def _cmd_heartbeat(args: argparse.Namespace) -> int:
         config=cfg,
         at=args.at,
         sync_ok=not args.sync_failed,
-        commit=args.commit,
+        commit=args.commit if args.commit is not None else head_commit(args.ledger),
         note=args.note,
     )
     print(rel)
@@ -630,6 +635,8 @@ def _cmd_gate(args: argparse.Namespace) -> int:
             print(f"  - {reason}")
         for waiver in result.get("waivers", []):
             print(f"  ! {waiver}")
+        for warning in result.get("warnings", []):
+            print(f"  warning: {warning}")
     return 0 if result["ok"] else 1
 
 
