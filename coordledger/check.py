@@ -964,6 +964,12 @@ def _planned_window(record: dict[str, Any]) -> tuple[float, float] | None:
     return (start, end) if math.isfinite(end) else None
 
 
+def _record_check(checks: dict[str, bool], name: str, ok: bool) -> None:
+    if name in checks:
+        raise ValueError(f"duplicate check name: {name}")
+    checks[name] = bool(ok)
+
+
 def evaluate_gate(
     op: Any,
     acks: list[Any],
@@ -990,7 +996,7 @@ def evaluate_gate(
     waivers: list[str] = []
 
     def check(name: str, ok: bool, detail: str = "") -> None:
-        checks[name] = checks.get(name, True) and bool(ok)
+        _record_check(checks, name, ok)
         if not ok:
             reasons.append(f"{name}: {detail}" if detail else name)
 
