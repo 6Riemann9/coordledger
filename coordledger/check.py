@@ -528,6 +528,13 @@ def config_weakens(ledger: LedgerConfig, other: LedgerConfig) -> list[str]:
     missing = [p for p in ledger.participants if p not in other.participants]
     if missing:
         problems.append(f"drops participants {', '.join(missing)}")
+    added = [p for p in other.participants if p not in ledger.participants]
+    if added:
+        # An extra participant can be named in requires_ack_from and then ack as itself.
+        problems.append(f"adds participants {', '.join(added)}")
+    added_kinds = [k for k in other.kinds if k not in ledger.kinds]
+    if added_kinds:
+        problems.append(f"adds kinds {', '.join(added_kinds)}")
     if other.max_sync_age_s > ledger.max_sync_age_s:
         problems.append(
             f"raises max_sync_age_s from {ledger.max_sync_age_s} to {other.max_sync_age_s}"
