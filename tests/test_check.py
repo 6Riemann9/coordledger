@@ -457,3 +457,19 @@ def test_shared_overlap_fails_closed_on_unreadable_other_window() -> None:
     res = run_gate(other_ops=[_other_shared_op(planned={"utc": "not a time", "window_s": 60})])
     assert not res["ok"]
     assert res["checks"]["no_shared_overlap"] is False
+
+
+def test_ack_conflict_requires_nonblank_text() -> None:
+    from coordledger.check import validate_ack
+
+    ack = {
+        "schema_version": 1,
+        "operation_id": "ab-20260601-deploy",
+        "acker": "agent-b",
+        "ack": False,
+        "at": "2026-06-01T12:00:00Z",
+    }
+    for text in (None, "overlapping deployment"):
+        assert validate_ack({**ack, "conflict": text}) == []
+    for blank in ("", "  \t"):
+        assert "conflict must not be blank" in validate_ack({**ack, "conflict": blank})

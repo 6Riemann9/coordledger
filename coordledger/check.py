@@ -789,6 +789,8 @@ def validate_ack(obj: Any, config: LedgerConfig | None = None) -> list[str]:
 
     if "conflict" in obj and obj["conflict"] is not None and not isinstance(obj["conflict"], str):
         errs.append("conflict must be a string or null")
+    elif isinstance(obj.get("conflict"), str) and not obj["conflict"].strip():
+        errs.append("conflict must not be blank")
 
     if "seen_commit" in obj:
         sc = obj["seen_commit"]
