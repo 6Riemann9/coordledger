@@ -1,5 +1,9 @@
 # coordledger changelog
 
+## Unreleased
+
+- Security (GHSA-87r7-pjw4-9fg8, low): an explicit `--config` that allows operation kinds or lists participants that the ledger's own config does not is now refused, like any other change that could relax the gate. Before, `start --config` could start an operation of a kind the ledger forbids, or one whose required acknowledgment came from a participant the ledger does not know.
+
 ## 0.2.0 (2026-12-17)
 
 - An explicit `--config` that names a different `default_participant` than the ledger config is now refused, like any other change that could relax the gate.
