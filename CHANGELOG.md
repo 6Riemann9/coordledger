@@ -1,6 +1,6 @@
 # coordledger changelog
 
-## Unreleased
+## 0.2.0 (2026-12-17)
 
 - An explicit `--config` that names a different `default_participant` than the ledger config is now refused, like any other change that could relax the gate.
 - In a Git repository with no commits yet, a heartbeat that records a commit now fails `sync_healthy`, because no commit can be in an empty history. Before, the check was skipped there.
