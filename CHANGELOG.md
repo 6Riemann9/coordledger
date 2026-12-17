@@ -1,5 +1,9 @@
 # coordledger changelog
 
+## Unreleased
+
+- Duplicate gate check names now raise an error instead of silently merging their results.
+
 ## 0.2.0 (2026-12-17)
 
 - An explicit `--config` that names a different `default_participant` than the ledger config is now refused, like any other change that could relax the gate.

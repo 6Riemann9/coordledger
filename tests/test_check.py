@@ -11,6 +11,7 @@ import pytest
 from coordledger.check import (
     ConfigError,
     LedgerConfig,
+    _record_check,
     evaluate_gate,
     is_strict_int,
     load_config,
@@ -473,3 +474,11 @@ def test_ack_conflict_requires_nonblank_text() -> None:
         assert validate_ack({**ack, "conflict": text}) == []
     for blank in ("", "  \t"):
         assert "conflict must not be blank" in validate_ack({**ack, "conflict": blank})
+
+
+def test_duplicate_check_does_not_overwrite_the_first_result() -> None:
+    checks: dict[str, bool] = {}
+    _record_check(checks, "sync_fresh", False)
+    with pytest.raises(ValueError, match="duplicate check name: sync_fresh"):
+        _record_check(checks, "sync_fresh", True)
+    assert checks == {"sync_fresh": False}
