@@ -167,3 +167,20 @@ Each participant touches only its own directories and files in the ledger (`ops/
 `ack/<op>.<self>.json`, `status/<self>.json`, and `evidence/<self-op>.json`). Paired with Git
 branch protection and `CODEOWNERS` or PR checks running `coordledger validate`, teams can enforce
 write boundaries at merge time.
+
+## Schema conformance and runtime validation
+
+The development suite passes shared synthetic examples for all five record types
+through the bundled Draft 2020-12 schemas (with date-time format checking) and
+`coordledger validate`. Valid records, missing required fields, unknown fields,
+and boolean schema versions are tested. The schema checker is a development
+only dependency. The runtime remains standard-library only.
+
+A schema-valid record is not necessarily valid in a ledger. Python additionally
+checks configured participants and kinds, record paths and ownership, references
+between records, and time-zone/local-time consistency. The execution gate also
+checks freshness, approvals, conflicts, prerequisites and plan digests; JSON
+Schema alone never authorizes execution. The Python validator requires actual
+integers where specified, while JSON Schema also accepts mathematically integral
+JSON numbers such as 1.0. The conformance fixtures test the shared contract, not
+an equivalence claim for every possible JSON input.
