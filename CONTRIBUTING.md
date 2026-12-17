@@ -48,3 +48,7 @@ twine check --strict dist/*
 - [ ] `python -m pytest -q` passes with zero failures.
 - [ ] Documentation (`README.md`, `docs/PROTOCOL.md`, `docs/DESIGN.md`) is updated if CLI flags,
       config options, or schema fields changed.
+
+## Code of Conduct
+
+Everyone who takes part in this project is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
