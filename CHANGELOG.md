@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- An explicit `--config` that names a different `default_participant` than the ledger config is now refused, like any other change that could relax the gate.
+- In a Git repository with no commits yet, a heartbeat that records a commit now fails `sync_healthy`, because no commit can be in an empty history. Before, the check was skipped there.
 - New opt-in `claim_push = true` ledger setting (and `start --push`, `init --claim-push`): `start` commits the `started` record and pushes it to `claim_remote` (default `origin`). The remote decides who claimed first across clones: a rejected, unreachable or unfinished push means NO and the local claim is rolled back (new check `claim_pushed`). Off by default, so ledgers without a remote are unchanged. Suggested by a reader of the launch article.
 - `gate` and `start` now refuse while another participant's `shared` operation is `started` or `in_progress` in an overlapping planned window, even when nobody declared a conflict (new check `no_shared_overlap`). Suggested by a reader of the launch article.
 - `gate --synced-at` can no longer override a heartbeat that reports a failed sync; it still replaces a missing one.

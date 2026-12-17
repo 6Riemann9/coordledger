@@ -539,6 +539,13 @@ def config_weakens(ledger: LedgerConfig, other: LedgerConfig) -> list[str]:
         for key, value in wanted.items():
             if key not in have or have[key] != value:
                 problems.append(f"drops or changes prerequisite {kind}.{key}")
+    if other.default_participant != ledger.default_participant:
+        # The gate checks the heartbeat of the default participant when no --as is given, so a
+        # different default can make the gate read a fresher heartbeat than the ledger's own.
+        problems.append(
+            f"changes default_participant from {ledger.default_participant!r} "
+            f"to {other.default_participant!r}"
+        )
     if ledger.claim_push and not other.claim_push:
         problems.append("turns off claim_push")
     elif ledger.claim_push and other.claim_remote != ledger.claim_remote:
