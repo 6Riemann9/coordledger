@@ -442,7 +442,11 @@ def init_ledger(
 
 
 def make_operation_id(owner: str, utc: str, slug_source: str) -> str:
-    """Build a valid ``<prefix>-<YYYYMMDD>-<slug>`` operation ID from owner, UTC time, and slug."""
+    """Build a valid ``<prefix>-<YYYYMMDD>-<slug>`` operation ID from owner, UTC time, and slug.
+
+    Trim a trailing hyphen after limiting the prefix to 32 characters. A single
+    character gets an op- prefix and an empty owner falls back to op-p.
+    """
     planned = _parse_timestamp_datetime(utc)
     if planned is None:
         raise LedgerOperationError(f"invalid UTC timestamp for operation id: {utc!r}")
@@ -452,7 +456,7 @@ def make_operation_id(owner: str, utc: str, slug_source: str) -> str:
         raise LedgerOperationError(f"UTC timestamp out of range for operation id: {utc!r}") from exc
     date_part = f"{day.year:04d}{day.month:02d}{day.day:02d}"
 
-    prefix = re.sub(r"[^a-z0-9-]+", "-", owner.lower()).strip("-")[:32]
+    prefix = re.sub(r"[^a-z0-9-]+", "-", owner.lower()).strip("-")[:32].rstrip("-")
     if len(prefix) < 2:
         prefix = f"op-{prefix or 'p'}"
 
