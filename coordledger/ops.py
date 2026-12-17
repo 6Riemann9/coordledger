@@ -16,6 +16,7 @@ import stat
 import tempfile
 import threading
 import tomllib
+import weakref
 from collections.abc import Callable, Iterator
 from functools import wraps
 from pathlib import Path
@@ -59,7 +60,8 @@ _TOML_BARE_KEY_RE = re.compile(r"\A[A-Za-z0-9_-]+\Z")
 _INT_LITERAL_RE = re.compile(r"\A(?:0|-?[1-9][0-9]*)\Z")
 
 _PATH_LOCKS_GUARD = threading.Lock()
-_PATH_LOCKS: dict[Path, threading.Lock] = {}
+# Each holder or waiter keeps a strong reference until it leaves _lock_ledger.
+_PATH_LOCKS: weakref.WeakValueDictionary[Path, threading.Lock] = weakref.WeakValueDictionary()
 
 
 class LedgerOperationError(ValueError):
