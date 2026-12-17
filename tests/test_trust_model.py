@@ -254,3 +254,17 @@ def test_bundled_schemas_match_the_validator_fields(name: str, fields: frozenset
     schema = load_schema(name)
     assert set(schema["properties"]) == set(fields)
     assert set(schema["required"]) <= set(fields)
+
+
+@pytest.mark.skipif(not HAS_GIT, reason="git is not installed")
+def test_heartbeat_commit_fails_in_a_repository_with_no_commits(tmp_path: Path) -> None:
+    """A clone with no commits has no history, so no recorded commit can be in it."""
+    ledger, op_id = _setup_ready_ledger(tmp_path)
+    assert NOW is not None
+    subprocess.run(["git", "init", "-q", str(ledger)], check=True)
+    assert head_commit(ledger) is None
+    write_heartbeat(ledger, "agent-a", at="2026-10-13T07:34:00Z", commit="abcdef1")
+    assert commit_in_history(ledger, "abcdef1") is False
+    res = check_gate(ledger, op_id, now=NOW)
+    assert not res["ok"]
+    assert any("not in this clone's history" in r for r in res["reasons"])

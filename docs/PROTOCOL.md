@@ -109,7 +109,8 @@ symlinked, failed, future-dated, or stale heartbeat fails the gate closed.
 `coordledger heartbeat` records the ledger clone's `HEAD` as `commit` when the ledger is in a Git
 work tree (or the value of `--commit`). When the gate reads a heartbeat with a `commit` inside a
 Git work tree, that commit must be `HEAD` or one of its ancestors; a clone reset behind the commit
-it reported, or one that never had it, fails `sync_healthy`. Outside Git the commit is not checked.
+it reported, one that never had it, or a repository with no commits yet fails `sync_healthy`.
+Outside Git the commit is not checked.
 
 `--synced-at` replaces a missing heartbeat for diagnostics, but if the participant's heartbeat
 reports `sync_ok: false`, the gate still fails `sync_healthy`.
